@@ -1,21 +1,19 @@
-// services/scheduler.js
-const CIDADES = [
-  { nome: 'Camacari-BA', id: 892 },
-  { nome: 'Vitoria Da Conquista-BA', id: 59 },
-];
-const { coletarClimaAtual } = require('./coletarClima');
-// Verifique se este caminho está correto. Se helpers.js estiver em utils/, e scheduler em services/, ../utils/helpers está certo.
-const { getAttrSafe, getTextSafe, getDateBr } = require('../utils/helpers');
+// services/scheduler.js — coleta das cidades (chamada pelo Vercel Cron em /api/coleta-cron)
+const coletarClima = require('./coletarClima');
+const { CIDADES } = require('../config/cidades');
+
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function executarColeta() {
-  for (const cidade of CIDADES) {
-    try {
-      await coletarClimaAtual(true, cidade);
-    } catch (error) {
-      console.error(`Erro ao coletar dados de ${cidade}:`, error.message);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 2000));
+  // Em sequência, com pausa entre as cidades, para não sobrecarregar o Climatempo.
+  const resultados = [];
+  for (const [i, c] of CIDADES.entries()) {
+    if (i) await esperar(2000);
+    let ok = false;
+    try { ok = !!(await coletarClima(true, c.dbNome))?.dadosAtual; } catch (e) { console.error(`Erro ao coletar ${c.dbNome}:`, e.message); }
+    resultados.push({ cidade: c.dbNome, ok });
   }
+  return resultados;
 }
 
 module.exports = executarColeta;

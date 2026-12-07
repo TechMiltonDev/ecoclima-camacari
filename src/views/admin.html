@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="pt-br">
+<head><%- include('partials/head.html', { titulo: 'Administração', charts: false, leaflet: false }) %></head>
+<body class="pb-12">
+<%- include('partials/nav.html', { ativo: 'admin' }) %>
+<%- include('partials/banner.html', { titulo: '⚙ Administração', subtitulo: 'Usuários, papéis e andamento da validação' }) %>
+<main class="max-w-6xl mx-auto px-4 space-y-6">
+  <div id="stats" class="grid grid-cols-2 md:grid-cols-4 gap-3"></div>
+
+  <section class="glass-card p-6 border-t-4 border-emerald-500">
+    <h3 class="font-bold text-gray-700 mb-1 text-xs uppercase tracking-widest">➕ Adicionar usuário com permissão especial</h3>
+    <p class="text-[11px] text-slate-500 mb-4">Informe o e-mail da pessoa. Quando ela entrar por esse e-mail, já terá o papel escolhido.</p>
+    <form id="novo" class="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+      <div><label class="lbl">E-mail *</label><input id="email" type="email" required class="form-input" placeholder="especialista@email.com"></div>
+      <div><label class="lbl">Nome</label><input id="nome" maxlength="255" class="form-input" placeholder="Opcional"></div>
+      <div><label class="lbl">Papel</label><select id="papel" class="form-input"><option value="validador">Validador</option><option value="admin">Administrador</option></select></div>
+      <button class="btn-primary">ADICIONAR</button>
+    </form>
+    <p id="msg" class="text-xs font-medium mt-3"></p>
+  </section>
+
+  <section class="glass-card p-6">
+    <h3 class="font-bold text-gray-700 mb-3 text-xs uppercase tracking-widest">👥 Usuários</h3>
+    <div class="table-container"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Papel</th><th>Situação</th><th>Envios</th><th>Validações</th><th>Último acesso</th><th></th></tr></thead><tbody id="tab"></tbody></table></div>
+    <p class="text-[10px] text-slate-400 mt-2">Alterações de papel valem imediatamente nas ações do servidor. Você não pode alterar a sua própria conta.</p>
+  </section>
+</main>
+<%- include('partials/footer.html') %>
+<%- include('partials/scripts.html') %>
+<script>
+  const PAPEIS = { usuario: 'Usuário', validador: 'Validador', admin: 'Administrador' };
+  const json = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  async function carregar() {
+    try {
+      const j = await api('/api/admin/usuarios');
+      const n = (p) => j.usuarios.filter((u) => u.papel === p).length;
+      document.getElementById('stats').innerHTML = card('Validadores', n('validador')) + card('Administradores', n('admin')) + card('Aguardando validação', j.plantas.pendente, 'registros') + card('Validadas / Rejeitadas', j.plantas.validada + ' / ' + j.plantas.rejeitada);
+      document.getElementById('tab').innerHTML = j.usuarios.map((u) => {
+        const eu = u.id === j.eu;
+        const sel = eu ? `<b>${PAPEIS[u.papel]}</b>` : `<select class="form-input !py-1 !w-auto" onchange="alterar(${u.id}, { papel: this.value })">${Object.entries(PAPEIS).map(([k, v]) => `<option value="${k}" ${k === u.papel ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
+        return `<tr><td class="font-semibold">${esc(u.nome)}${eu ? ' <span class="chip bg-emerald-100 text-emerald-700">você</span>' : ''}</td><td>${esc(u.email)}</td><td>${sel}</td>
+          <td>${u.ativo ? '' : '<span class="chip bg-red-100 text-red-700">desativado</span> '}${u.vinculado ? '' : '<span class="chip bg-yellow-100 text-yellow-800">aguardando 1º login</span>'}</td>
+          <td>${u.envios}</td><td>${u.validacoes}</td><td>${fmtData(u.ultimo_login)}</td>
+          <td>${eu ? '' : `<button class="text-xs font-bold ${u.ativo ? 'text-red-600' : 'text-emerald-700'}" onclick="alterar(${u.id}, { ativo: ${!u.ativo} })">${u.ativo ? 'Desativar' : 'Reativar'}</button>`}</td></tr>`;
+      }).join('');
+    } catch (e) { document.getElementById('tab').innerHTML = `<tr><td colspan="8" class="text-red-500">❌ ${esc(e.message)}</td></tr>`; }
+  }
+  async function alterar(id, dados) {
+    try { await api('/api/admin/usuarios/' + id, json('PATCH', dados)); } catch (e) { alert(e.message); }
+    carregar();
+  }
+  document.getElementById('novo').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const msg = document.getElementById('msg');
+    try {
+      const j = await api('/api/admin/usuarios', json('POST', { email: email.value, nome: nome.value, papel: papel.value }));
+      msg.className = 'text-xs font-medium text-emerald-700'; msg.textContent = '✅ ' + j.message; ev.target.reset(); carregar();
+    } catch (e) { msg.className = 'text-xs font-medium text-red-600'; msg.textContent = '❌ ' + e.message; }
+  });
+  carregar();
+</script>
+</body></html>

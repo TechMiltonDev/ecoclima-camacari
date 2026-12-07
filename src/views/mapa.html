@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="pt-br">
+<head><%- include('partials/head.html', { titulo: 'Mapa da Flora', charts: false, leaflet: true }) %></head>
+<body class="pb-12">
+<%- include('partials/nav.html', { ativo: 'mapa' }) %>
+<%- include('partials/banner.html', { titulo: '🗺️ Mapa Interativo', subtitulo: 'Plantas registradas pela comunidade e validadas por especialistas, cruzadas com o clima do momento do registro' }) %>
+<main class="max-w-7xl mx-auto px-4 space-y-4">
+  <div class="glass-card p-4 flex flex-wrap items-end gap-3">
+    <div><label class="lbl">Cidade</label>
+      <select id="cidade" class="form-input"><option value="">Todas</option>
+        <% CIDADES.forEach(function (c) { %><option value="<%= c.slug %>"><%= c.nome %></option><% }) %></select></div>
+    <div><label class="lbl">Raio (perto de mim)</label>
+      <select id="raio" class="form-input"><option value="1">1 km</option><option value="5">5 km</option><option value="10" selected>10 km</option><option value="25">25 km</option></select></div>
+    <button id="btnPerto" class="btn-primary">📍 PERTO DE MIM</button>
+    <button id="btnTodos" class="btn-primary !bg-slate-600">VER TODOS</button>
+    <span id="info" class="text-xs text-slate-500 ml-auto"></span>
+  </div>
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+    <div id="mapa" class="lg:col-span-2 glass-card overflow-hidden" style="height:65vh;min-height:380px"></div>
+    <div id="lista" class="glass-card p-4 overflow-y-auto space-y-3" style="max-height:65vh"></div>
+  </div>
+  <p class="text-[10px] text-slate-400">Mapa © OpenStreetMap contributors • Leaflet. O clima de cada pino é a leitura da cidade mais próxima do horário do registro (até 2 h de diferença).</p>
+</main>
+<%- include('partials/footer.html') %>
+<%- include('partials/scripts.html') %>
+<script>
+  const mapa = L.map('mapa').setView([-13.7, -39.6], 7);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(mapa);
+  const camada = L.layerGroup().addTo(mapa);
+  let meu = null, circulo = null;
+  const icone = (cor) => L.divIcon({ className: '', html: `<div class="pin" style="color:${cor}">🌿</div>`, iconSize: [24, 24], iconAnchor: [12, 22], popupAnchor: [0, -20] });
+
+  function popup(p) {
+    const c = p.clima;
+    const cli = c ? `<div style="margin-top:6px;font-size:11px;background:#ecfdf5;border-radius:8px;padding:6px">🌡️ <b>${fmt(c.temperatura, 0, '°C')}</b> (sensação ${fmt(c.sensacao, 0, '°C')} — ${esc(c.sensacaoClasse)})<br>💧 ${fmt(c.umidade, 0, '%')} • 🌬️ ${fmt(c.vento, 0, ' km/h')} • ${esc(c.condicao || '')}<br><span style="color:#64748b">leitura de ${fmtData(c.leitura)}</span></div>` : '<div style="font-size:11px;color:#94a3b8;margin-top:6px">Sem leitura climática próxima deste horário.</div>';
+    return `<div style="width:200px"><img src="${esc(p.thumb_url || p.imagem_url)}" style="width:100%;height:110px;object-fit:cover;border-radius:8px" alt="">
+      <b>${esc(p.nome_popular || p.nome_cientifico || 'Planta sem nome')}</b>${p.nome_cientifico && p.nome_popular ? ` <i style="font-size:11px;color:#64748b">${esc(p.nome_cientifico)}</i>` : ''}<br><span style="font-size:11px;color:#64748b">✔ validada${p.validador ? ' por ' + esc(p.validador) : ''} • ${fmtData(p.created_at)} • ${esc(p.autor)}${p.distancia_km != null ? ' • ' + fmt(p.distancia_km, 1, ' km') : ''}</span>
+      <div style="font-size:12px;margin-top:4px">${esc(p.descricao || '')}</div>${cli}</div>`;
+  }
+
+  async function carregar(perto) {
+    const q = new URLSearchParams({ limite: 500 });
+    const c = document.getElementById('cidade').value;
+    if (c) q.set('cidade', c);
+    if (perto) { q.set('lat', perto.lat); q.set('lng', perto.lng); q.set('raio_km', document.getElementById('raio').value); }
+    try {
+      const j = await api('/api/plantas?' + q);
+      camada.clearLayers();
+      const pts = j.plantas.map((p) => { L.marker([p.latitude, p.longitude], { icon: icone(cidade(p.cidadeSlug)?.cor || '#059669') }).bindPopup(popup(p)).addTo(camada); return [p.latitude, p.longitude]; });
+      document.getElementById('info').textContent = j.total + ' planta' + (j.total === 1 ? '' : 's') + (perto ? ' no raio escolhido' : '');
+      document.getElementById('lista').innerHTML = j.plantas.length ? j.plantas.slice(0, 80).map((p) => `<button data-ll="${p.latitude},${p.longitude}" class="item w-full text-left flex gap-3 items-center hover:bg-slate-50 rounded-xl p-1">
+        <img src="${esc(p.thumb_url || p.imagem_url)}" class="w-14 h-14 rounded-lg object-cover" alt=""><span class="text-xs"><b>${esc(p.nome_popular || p.nome_cientifico || 'Planta sem nome')}</b><br>
+        <span class="text-slate-500">${esc(cidade(p.cidadeSlug)?.nome || p.cidade)} • ${fmtData(p.created_at)}${p.clima ? ' • ' + fmt(p.clima.temperatura, 0, '°C') : ''}${p.distancia_km != null ? ' • ' + fmt(p.distancia_km, 1, ' km') : ''}</span></span></button>`).join('')
+        : '<p class="text-sm text-slate-400">Nenhuma planta encontrada com esse filtro.</p>';
+      if (pts.length) mapa.fitBounds(pts, { padding: [40, 40], maxZoom: 16 });
+      else if (c) mapa.setView([cidade(c).lat, cidade(c).lng], 11);
+    } catch (e) { document.getElementById('info').textContent = '❌ ' + e.message; }
+  }
+  document.getElementById('lista').addEventListener('click', (e) => {
+    const b = e.target.closest('.item'); if (!b) return;
+    const [la, lo] = b.dataset.ll.split(',').map(Number);
+    mapa.setView([la, lo], 17);
+    camada.eachLayer((m) => { const p = m.getLatLng(); if (Math.abs(p.lat - la) < 1e-7 && Math.abs(p.lng - lo) < 1e-7) m.openPopup(); });
+  });
+  document.getElementById('cidade').addEventListener('change', () => carregar(null));
+  document.getElementById('btnTodos').addEventListener('click', () => { if (circulo) { mapa.removeLayer(circulo); mapa.removeLayer(meu); circulo = meu = null; } carregar(null); });
+  document.getElementById('btnPerto').addEventListener('click', () => {
+    if (!navigator.geolocation) return alert('Geolocalização indisponível neste navegador.');
+    navigator.geolocation.getCurrentPosition((pos) => {
+      const ll = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      if (circulo) { mapa.removeLayer(circulo); mapa.removeLayer(meu); }
+      meu = L.circleMarker([ll.lat, ll.lng], { radius: 7, color: '#2563eb', fillOpacity: 1 }).addTo(mapa).bindTooltip('Você está aqui');
+      circulo = L.circle([ll.lat, ll.lng], { radius: document.getElementById('raio').value * 1000, color: '#2563eb', fillOpacity: 0.05 }).addTo(mapa);
+      carregar(ll);
+    }, () => alert('Não foi possível obter sua localização.'), { enableHighAccuracy: true, timeout: 15000 });
+  });
+  carregar(null);
+</script>
+</body></html>

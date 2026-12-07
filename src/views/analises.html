@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="pt-br">
+<head><%- include('partials/head.html', { titulo: 'Análises Climáticas', charts: true, leaflet: false }) %></head>
+<body class="pb-12">
+<%- include('partials/nav.html', { ativo: 'analises' }) %>
+<%- include('partials/banner.html', { titulo: '📊 Análises Climáticas Avançadas', subtitulo: 'Amplitude térmica, eventos extremos e sensação térmica a partir das leituras horárias' }) %>
+<main class="max-w-7xl mx-auto px-4 space-y-6">
+  <div class="glass-card p-4 flex flex-wrap items-end gap-3">
+    <div><label class="lbl">Cidade</label><select id="cidade" class="form-input">
+      <% CIDADES.forEach(function (c) { %><option value="<%= c.slug %>"><%= c.nome %></option><% }) %></select></div>
+    <div><label class="lbl">Período</label><select id="periodo" class="form-input">
+      <option value="">Ano corrente</option><option value="7">Últimos 7 dias</option><option value="30">Últimos 30 dias</option><option value="90">Últimos 90 dias</option></select></div>
+    <span id="status" class="text-xs text-slate-500"></span>
+  </div>
+  <p id="aviso" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs"></p>
+  <div id="cards" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3"></div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div class="glass-card p-6"><h3 class="font-bold text-gray-700 mb-1 text-xs uppercase">🌡️ Máxima, mínima e amplitude diária</h3>
+      <div style="height:300px"><canvas id="gDiario"></canvas></div></div>
+    <div class="glass-card p-6"><h3 class="font-bold text-gray-700 mb-1 text-xs uppercase">🥵 Temperatura × sensação térmica (máx. diária)</h3>
+      <p class="text-[10px] text-slate-400 mb-1">Sensação = temperatura aparente (Steadman) com temperatura, vento e umidade de cada leitura.</p>
+      <div style="height:285px"><canvas id="gSens"></canvas></div></div>
+  </div>
+
+  <div class="glass-card p-6"><h3 class="font-bold text-gray-700 mb-3 text-xs uppercase">📅 Amplitude térmica mensal</h3>
+    <div class="table-container"><table><thead><tr><th>Mês</th><th>Média</th><th>Máx.</th><th>Mín.</th><th>Amplitude mensal (máx − mín)</th><th>Amplitude diária média</th><th>Sensação média</th><th>Leituras</th></tr></thead><tbody id="tMensal"></tbody></table></div></div>
+
+  <div class="glass-card p-6"><div class="flex flex-wrap items-center gap-2 mb-3">
+    <h3 class="font-bold text-gray-700 text-xs uppercase mr-2">🚨 Anomalias e eventos extremos</h3>
+    <select id="filtroTipo" class="form-input !w-auto"><option value="">Todos os tipos</option><option value="dia_quente">Dias muito quentes</option><option value="dia_frio">Dias muito frios</option><option value="vento_atipico">Picos de vento</option><option value="queda_brusca">Quedas bruscas</option></select></div>
+    <p class="text-[10px] text-slate-400 mb-2">Método: z-score robusto (mediana/MAD, |z| ≥ 3 para dias; ≥ 3,5 para vento e queda), descontando o ciclo normal de cada hora do dia. O dado de vento é a velocidade média informada pela fonte (não rajada instrumental).</p>
+    <div class="table-container"><table><thead><tr><th>Quando</th><th>Evento</th><th>Detalhe</th><th>z</th><th>Nível</th></tr></thead><tbody id="tAnom"></tbody></table></div></div>
+
+  <div id="rankings" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+</main>
+<%- include('partials/footer.html') %>
+<%- include('partials/scripts.html') %>
+<script>
+  const TIPOS = { dia_quente: ['🔥 Dia quente', 'bg-red-100 text-red-700'], dia_frio: ['❄️ Dia frio', 'bg-sky-100 text-sky-700'], vento_atipico: ['🌬️ Vento atípico', 'bg-violet-100 text-violet-700'], queda_brusca: ['📉 Queda brusca', 'bg-blue-100 text-blue-700'] };
+  const NIVEL = { 'atenção': 'bg-yellow-100 text-yellow-800', forte: 'bg-orange-100 text-orange-800', extrema: 'bg-red-200 text-red-900' };
+  let dados = null;
+
+  async function carregar() {
+    const st = document.getElementById('status'); st.textContent = 'Carregando...';
+    try {
+      const d = document.getElementById('periodo').value;
+      dados = await api('/api/analises' + (d ? '?dias=' + d : ''));
+      st.textContent = ''; render();
+    } catch (e) { st.textContent = '❌ ' + e.message; }
+  }
+  function render() {
+    const slug = document.getElementById('cidade').value, c = dados.cidades[slug], r = c.resumo;
+    const av = document.getElementById('aviso');
+    av.textContent = c.qualidade.aviso || ''; av.classList.toggle('hidden', !c.qualidade.aviso);
+    document.getElementById('cards').innerHTML = !c.diario.length ? '<p class="text-sm text-slate-400 col-span-full">Sem leituras neste período.</p>' : [
+      card('Máxima', fmt(r.tempMax, 1, '°C'), 'maior leitura'), card('Mínima', fmt(r.tempMin, 1, '°C'), 'menor leitura'),
+      card('Amplitude diária média', fmt(r.amplitudeMedia, 1, '°C'), 'dias com ≥ 12 leituras'), card('Maior amplitude', fmt(r.amplitudeMaxima, 1, '°C'), 'em um único dia'),
+      card('Sensação máx.', fmt(r.sensMax, 1, '°C'), 'temp. aparente'), card('Vento máx.', fmt(r.ventoMax, 0, ' km/h'), 'velocidade média informada'),
+    ].join('');
+    const lab = c.diario.map((x) => x.data.slice(8) + '/' + x.data.slice(5, 7));
+    grafico('gDiario', { data: { labels: lab, datasets: [
+      { type: 'bar', label: 'Amplitude', data: c.diario.map((x) => x.completo ? x.amplitude : null), backgroundColor: '#94a3b855', order: 3 },
+      serie(slug, 'Máxima', c.diario.map((x) => x.tmax), { type: 'line', borderColor: '#ef4444', backgroundColor: '#ef444433', order: 1 }),
+      serie(slug, 'Mínima', c.diario.map((x) => x.tmin), { type: 'line', borderColor: '#3b82f6', backgroundColor: '#3b82f633', order: 2 })] }, options: { scales: { x: { ticks: { maxTicksLimit: 12, font: { size: 9 } } } } } });
+    grafico('gSens', { type: 'line', data: { labels: lab, datasets: [
+      serie(slug, 'Temp. máx.', c.diario.map((x) => x.tmax), { borderColor: '#ef4444', backgroundColor: 'transparent' }),
+      serie(slug, 'Sensação máx.', c.diario.map((x) => x.sensMax), { borderColor: '#f97316', backgroundColor: '#f9731633', fill: true }),
+      serie(slug, 'Vento médio (km/h)', c.diario.map((x) => x.ventoMedio), { borderColor: '#8b5cf6', backgroundColor: 'transparent', yAxisID: 'y1', borderDash: [4, 3] })] },
+      options: { scales: { x: { ticks: { maxTicksLimit: 12, font: { size: 9 } } }, y1: { position: 'right', grid: { drawOnChartArea: false }, title: { display: true, text: 'km/h' } } } } });
+    document.getElementById('tMensal').innerHTML = c.mensal.map((m) => `<tr><td class="font-bold">${m.nome} <span class="text-[10px] text-slate-400">${m.estacao}</span></td><td>${fmt(m.media, 1, '°C')}</td><td>${fmt(m.max, 1, '°C')}</td><td>${fmt(m.min, 1, '°C')}</td><td class="font-bold text-emerald-700">${fmt(m.amplitudeAbsoluta, 1, '°C')}</td><td>${fmt(m.amplitudeDiariaMedia, 1, '°C')}</td><td>${fmt(m.sens, 1, '°C')}</td><td>${m.n}</td></tr>`).join('') || '<tr><td colspan="8" class="text-slate-400">Sem dados.</td></tr>';
+    anomalias(); rank(c);
+  }
+  function anomalias() {
+    const c = dados.cidades[document.getElementById('cidade').value], f = document.getElementById('filtroTipo').value;
+    const l = c.anomalias.filter((a) => !f || a.tipo === f);
+    document.getElementById('tAnom').innerHTML = l.length ? l.map((a) => `<tr><td class="whitespace-nowrap">${fmtData(a.quando)}</td><td><span class="chip ${TIPOS[a.tipo][1]}">${TIPOS[a.tipo][0]}</span></td><td>${esc(a.descricao)}</td><td>${fmt(a.z, 1)}</td><td><span class="chip ${NIVEL[a.nivel]}">${esc(a.nivel)}</span></td></tr>`).join('')
+      : '<tr><td colspan="5" class="text-slate-400">Nenhuma anomalia detectada neste período.</td></tr>';
+  }
+  function rank(c) {
+    const bloco = (t, arr, u) => `<div class="glass-card p-5"><h4 class="font-bold text-xs uppercase text-gray-600 mb-2">${t}</h4>${arr.length ? '<ol class="text-sm space-y-1">' + arr.map((x, i) => `<li class="flex justify-between"><span>${i + 1}. ${fmtData(x.data)}</span><b>${fmt(x.valor, 1, u)}</b></li>`).join('') + '</ol>' : '<p class="text-xs text-slate-400">Sem dados.</p>'}</div>`;
+    const k = c.rankings;
+    document.getElementById('rankings').innerHTML = bloco('🔥 Dias mais quentes (máx.)', k.maisQuentes, '°C') + bloco('❄️ Dias mais frios (mín.)', k.maisFrios, '°C') + bloco('↕️ Maiores amplitudes', k.maioresAmplitudes, '°C') + bloco('🌬️ Ventos mais fortes', k.ventosMaisFortes, ' km/h') + bloco('🥵 Maior sensação térmica', k.sensacaoMaisAlta, '°C');
+  }
+  document.getElementById('cidade').addEventListener('change', () => dados && render());
+  document.getElementById('filtroTipo').addEventListener('change', anomalias);
+  document.getElementById('periodo').addEventListener('change', carregar);
+  carregar();
+</script>
+</body></html>

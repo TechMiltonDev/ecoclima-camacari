@@ -8,17 +8,25 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "start:dev": "nodemon index.js"
+    "start:dev": "nodemon index.js",
+    "start:mobile": "node --watch index.js",
+    "test": "node test/metricas.test.js && node test/emailLogin.test.js"
   },
   "dependencies": {
     "axios": "^1.13.6",
     "cheerio": "^1.2.0",
+    "cookie-parser": "^1.4.7",
     "dotenv": "^17.3.1",
     "ejs": "^5.0.1",
     "express": "^5.2.1",
-    "mysql2": "^3.20.0"
+    "jsonwebtoken": "^9.0.3",
+    "mysql2": "^3.20.0",
+    "nodemailer": "^7.0.0"
   },
   "devDependencies": {
     "nodemon": "^3.1.14"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }

@@ -1,0 +1,23 @@
+<script id="eco-config" type="application/json"><%- JSON.stringify({ cidades: CIDADES }).replace(/</g, '\\u003c') %></script>
+<script>
+  const CFG = JSON.parse(document.getElementById('eco-config').textContent);
+  const cidade = (slug) => CFG.cidades.find((c) => c.slug === slug);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmt = (v, d = 1, suf = '') => (v == null || Number.isNaN(+v) ? '–' : Number(v).toFixed(d).replace('.', ',') + suf);
+  const fmtData = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/.exec(s || ''); return m ? `${m[3]}/${m[2]}${m[4] ? ' ' + m[4] + ':' + m[5] : '/' + m[1]}` : '–'; };
+  async function api(url, opts) {
+    const r = await fetch(url, opts);
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.sucesso === false) throw new Error(j.message || j.error || 'Erro na requisição');
+    return j;
+  }
+  const charts = {};
+  function grafico(id, config) {
+    if (charts[id]) charts[id].destroy();
+    config.options = Object.assign({ responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false } }, config.options || {});
+    charts[id] = new Chart(document.getElementById(id), config);
+    return charts[id];
+  }
+  const serie = (slug, label, data, extra = {}) => Object.assign({ label, data, borderColor: cidade(slug).cor, backgroundColor: cidade(slug).cor + '33', tension: 0.35, pointRadius: 2, spanGaps: true }, extra);
+  const card = (t, v, sub = '') => `<div class="glass-card p-4"><p class="lbl">${esc(t)}</p><p class="text-2xl font-bold text-slate-800">${v}</p><p class="text-[10px] text-slate-400">${sub}</p></div>`;
+</script>

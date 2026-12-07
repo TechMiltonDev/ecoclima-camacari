@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="pt-br">
+<head><%- include('partials/head.html', { titulo: 'Validação', charts: false, leaflet: false }) %></head>
+<body class="pb-12">
+<%- include('partials/nav.html', { ativo: 'validacao' }) %>
+<%- include('partials/banner.html', { titulo: '✔ Validação de Registros', subtitulo: 'Confira a foto, a identificação e a descrição antes de publicar no guia e no mapa' }) %>
+<main class="max-w-5xl mx-auto px-4 space-y-4">
+  <div class="glass-card p-4 flex flex-wrap items-end gap-3">
+    <div><label class="lbl">Mostrar</label>
+      <select id="status" class="form-input"><option value="pendente">Pendentes</option><option value="rejeitada">Rejeitadas</option><option value="validada">Validadas</option></select></div>
+    <div><label class="lbl">Cidade</label>
+      <select id="cidade" class="form-input"><option value="">Todas</option><% CIDADES.forEach(function (c) { %><option value="<%= c.slug %>"><%= c.nome %></option><% }) %></select></div>
+    <span id="contagem" class="text-xs font-bold text-slate-500"></span>
+    <p class="w-full text-[11px] text-slate-500">Ao aprovar, informe ao menos o nome popular ou científico (você pode corrigir nome e descrição). Ao rejeitar, o motivo é mostrado ao autor. Você não pode validar o próprio registro.</p>
+  </div>
+  <div id="fila" class="space-y-4"></div>
+</main>
+<%- include('partials/footer.html') %>
+<%- include('partials/scripts.html') %>
+<script>
+  let itens = [];
+  async function carregar() {
+    const f = document.getElementById('fila'); f.innerHTML = '<p class="text-sm text-slate-400">Carregando...</p>';
+    try {
+      const c = document.getElementById('cidade').value;
+      const j = await api('/api/plantas?com_clima=1&limite=100&status=' + document.getElementById('status').value + (c ? '&cidade=' + c : ''));
+      itens = j.plantas; document.getElementById('contagem').textContent = j.total + ' registro(s)';
+      f.innerHTML = itens.length ? itens.map(cartao).join('') : '<p class="text-sm text-slate-400">Nada por aqui. 🎉</p>';
+    } catch (e) { f.innerHTML = `<p class="text-sm text-red-500">❌ ${esc(e.message)}</p>`; }
+  }
+  function cartao(p) {
+    const c = p.clima, cid = cidade(p.cidadeSlug);
+    const cli = c ? `🌡️ ${fmt(c.temperatura, 0, '°C')} • 💧 ${fmt(c.umidade, 0, '%')} • 🌬️ ${fmt(c.vento, 0, ' km/h')} • ${esc(c.condicao || '')}` : 'sem leitura climática próxima';
+    return `<article class="glass-card overflow-hidden md:flex" id="p${p.id}">
+      <a href="${esc(p.imagem_url)}" target="_blank" rel="noopener" class="md:w-2/5 block"><img src="${esc(p.imagem_url)}" alt="" loading="lazy" class="w-full h-64 md:h-full object-cover"></a>
+      <div class="p-5 md:w-3/5 space-y-3">
+        <p class="text-xs text-slate-500">${esc(cid?.nome || p.cidade)} • ${fmtData(p.created_at)} • enviado por <b>${esc(p.autor)}</b><br>
+          📍 <a class="underline" target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${p.latitude}&mlon=${p.longitude}#map=18/${p.latitude}/${p.longitude}">${p.latitude.toFixed(5)}, ${p.longitude.toFixed(5)}</a>${p.precisao_m ? ` (±${p.precisao_m} m)` : ''}<br>${cli}</p>
+        ${p.status === 'rejeitada' ? `<p class="text-xs text-red-600">Rejeitada: ${esc(p.motivo_rejeicao || '')}</p>` : ''}
+        ${p.status === 'validada' ? `<p class="text-xs text-emerald-700">Validada${p.validador ? ' por ' + esc(p.validador) : ''}</p>` : ''}
+        <div class="grid grid-cols-2 gap-2">
+          <div><label class="lbl">Nome popular</label><input class="form-input" data-f="nome_popular" maxlength="120" value="${esc(p.nome_popular || '')}"></div>
+          <div><label class="lbl">Nome científico</label><input class="form-input" data-f="nome_cientifico" maxlength="160" value="${esc(p.nome_cientifico || '')}" placeholder="Ex: Handroanthus albus"></div>
+        </div>
+        <div><label class="lbl">Descrição</label><textarea class="form-input" data-f="descricao" rows="2" maxlength="500">${esc(p.descricao || '')}</textarea></div>
+        <div><label class="lbl">Motivo (obrigatório para rejeitar)</label><input class="form-input" data-f="motivo" maxlength="300" placeholder="Ex: foto não mostra a planta / identificação incorreta"></div>
+        <div class="flex gap-2">
+          <button onclick="decidir(${p.id}, 'aprovar')" class="btn-primary flex-1">✅ APROVAR</button>
+          <button onclick="decidir(${p.id}, 'rejeitar')" class="btn-primary flex-1 !bg-red-600 hover:!bg-red-700">❌ REJEITAR</button>
+        </div><p class="text-xs font-medium" data-msg></p></div></article>`;
+  }
+  async function decidir(id, acao) {
+    const el = document.getElementById('p' + id), v = (k) => el.querySelector(`[data-f="${k}"]`).value, msg = el.querySelector('[data-msg]');
+    el.querySelectorAll('button').forEach((b) => (b.disabled = true));
+    try {
+      const j = await api(`/api/plantas/${id}/validar`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ acao, nome_popular: v('nome_popular'), nome_cientifico: v('nome_cientifico'), descricao: v('descricao'), motivo: v('motivo') }) });
+      el.remove(); document.getElementById('contagem').textContent = (document.getElementById('fila').children.length) + ' registro(s)';
+    } catch (e) { msg.className = 'text-xs font-medium text-red-600'; msg.textContent = '❌ ' + e.message; el.querySelectorAll('button').forEach((b) => (b.disabled = false)); }
+  }
+  document.getElementById('status').addEventListener('change', carregar);
+  document.getElementById('cidade').addEventListener('change', carregar);
+  carregar();
+</script>
+</body></html>

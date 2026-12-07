@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="pt-br">
+<head><%- include('partials/head.html', { titulo: 'Guia Botânico', charts: false, leaflet: false }) %></head>
+<body class="pb-12">
+<%- include('partials/nav.html', { ativo: 'flora' }) %>
+<%- include('partials/banner.html', { titulo: '🌿 Guia Botânico Colaborativo', subtitulo: 'Fotografe plantas nas ruas de Camaçari e Vitória da Conquista — a localização é registrada automaticamente' }) %>
+<main class="max-w-6xl mx-auto px-4 space-y-6">
+
+  <section class="glass-card p-6 border-t-4 border-emerald-500">
+    <h3 class="font-bold text-gray-700 mb-4 text-xs uppercase tracking-widest">📷 Registrar uma planta</h3>
+    <% if (locals.user) { %>
+    <form id="formPlanta" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div>
+        <label class="lbl" for="foto">Foto da planta *</label>
+        <input id="foto" type="file" accept="image/*" capture="environment" required class="form-input" />
+        <img id="previa" class="hidden mt-3 rounded-xl max-h-56 object-cover" alt="Prévia" />
+      </div>
+      <div class="space-y-3">
+        <div><label class="lbl" for="nome">Nome popular (opcional)</label><input id="nome" maxlength="120" class="form-input" placeholder="Ex: Ipê-amarelo" /></div>
+        <div><label class="lbl" for="desc">Descrição</label><textarea id="desc" maxlength="500" rows="3" class="form-input" placeholder="Onde estava, porte, flores, frutos..."></textarea></div>
+        <p class="text-[11px] text-slate-500">📍 Ao enviar, o navegador pedirá permissão para ler sua localização. A cidade é identificada pelas coordenadas. Todo registro passa por validação de um especialista antes de aparecer no guia e no mapa.</p>
+        <button id="btnEnviar" class="btn-primary w-full">ENVIAR REGISTRO</button>
+        <p id="msg" class="text-xs font-medium"></p>
+      </div>
+    </form>
+    <% } else { %>
+      <p class="text-sm text-slate-600">Para enviar fotos você precisa estar logado. <a class="text-emerald-700 font-bold underline" href="/login">Entrar</a> ou <a class="text-emerald-700 font-bold underline" href="/cadastro">criar conta</a>.</p>
+    <% } %>
+  </section>
+
+  <section>
+    <div class="flex flex-wrap items-center gap-3 mb-3">
+      <h3 class="font-bold text-gray-700 text-xs uppercase tracking-widest">🌱 Registros recentes</h3>
+      <select id="filtroCidade" class="form-input !w-auto"><option value="">Todas as cidades</option>
+        <% CIDADES.forEach(function (c) { %><option value="<%= c.slug %>"><%= c.nome %></option><% }) %></select>
+      <a href="/mapa" class="text-xs font-bold text-emerald-700 underline">Ver no mapa →</a>
+      <% if (locals.user) { %>
+      <div class="inline-flex rounded-xl overflow-hidden border border-slate-200 text-xs font-bold">
+        <button id="abaVal" class="px-3 py-2 bg-emerald-600 text-white">Validadas</button>
+        <button id="abaMeus" class="px-3 py-2 bg-white text-slate-600">Meus envios</button>
+      </div>
+      <% } %>
+      <span id="contagem" class="text-[10px] bg-slate-100 px-3 py-1 rounded-full text-slate-600 font-bold"></span>
+    </div>
+    <div id="galeria" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+  </section>
+</main>
+<%- include('partials/footer.html') %>
+<%- include('partials/scripts.html') %>
+<script>
+  const USER_ID = <%- JSON.stringify(locals.user ? locals.user.id : null) %>;
+
+  // --- galeria ---
+  let aba = 'validadas';
+  function trocarAba(a) {
+    aba = a;
+    const v = document.getElementById('abaVal'), m = document.getElementById('abaMeus');
+    if (v) { v.className = 'px-3 py-2 ' + (a === 'validadas' ? 'bg-emerald-600 text-white' : 'bg-white text-slate-600'); m.className = 'px-3 py-2 ' + (a === 'meus' ? 'bg-emerald-600 text-white' : 'bg-white text-slate-600'); }
+    carregar();
+  }
+  async function carregar() {
+    const g = document.getElementById('galeria');
+    g.innerHTML = '<p class="text-sm text-slate-400">Carregando...</p>';
+    try {
+      const c = document.getElementById('filtroCidade').value;
+      const j = await api('/api/plantas?limite=60' + (c ? '&cidade=' + c : '') + (aba === 'meus' ? '&meus=1' : ''));
+      document.getElementById('contagem').textContent = j.total + ' registro' + (j.total === 1 ? '' : 's');
+      g.innerHTML = j.plantas.length ? j.plantas.map(cartao).join('') : '<p class="text-sm text-slate-400">Nenhum registro ainda. Seja o primeiro!</p>';
+    } catch (e) { g.innerHTML = `<p class="text-sm text-red-500">❌ ${esc(e.message)}</p>`; }
+  }
+  function cartao(p) {
+    const c = p.clima;
+    const cli = c ? `<p class="text-[11px] text-emerald-800 bg-emerald-50 rounded-lg p-2 mt-2">🌡️ No momento: ${fmt(c.temperatura, 0, '°C')} • sensação ${fmt(c.sensacao, 0, '°C')} • 💧 ${fmt(c.umidade, 0, '%')} • 🌬️ ${fmt(c.vento, 0, ' km/h')}</p>` : '';
+    const nome = esc(p.nome_popular || p.nome_cientifico || 'Planta sem nome');
+    const ST = { pendente: ['Em análise', 'bg-yellow-100 text-yellow-800'], validada: ['✔ Validada', 'bg-emerald-100 text-emerald-800'], rejeitada: ['Rejeitada', 'bg-red-100 text-red-700'] }[p.status] || ['', ''];
+    const rev = p.status === 'rejeitada' && p.motivo_rejeicao ? `<p class="text-[11px] text-red-600 mt-1">Motivo: ${esc(p.motivo_rejeicao)}</p>` : '';
+    const val = p.status === 'validada' && p.validador ? `<span class="text-[10px] text-slate-400"> • validada por ${esc(p.validador)}</span>` : '';
+    return `<article class="glass-card overflow-hidden">
+      <a href="${esc(p.imagem_url)}" target="_blank" rel="noopener"><img src="${esc(p.thumb_url || p.imagem_url)}" alt="${nome}" loading="lazy" class="w-full h-48 object-cover" /></a>
+      <div class="p-4"><div class="flex items-start justify-between gap-2"><h4 class="font-bold text-slate-800">${nome}${p.nome_cientifico && p.nome_popular ? ` <em class="text-xs font-normal text-slate-500">${esc(p.nome_cientifico)}</em>` : ''}</h4>
+        ${aba === 'meus' ? `<span class="chip ${ST[1]}">${ST[0]}</span>` : ''}</div>
+        <p class="text-xs text-slate-500 mb-1">${esc(cidade((p.cidadeSlug) || '')?.nome || p.cidade)} • ${fmtData(p.created_at)} • por ${esc(p.autor)}</p>
+        <p class="text-sm text-slate-600">${esc(p.descricao || '')}${val}</p>${rev}${cli}
+        <p class="text-[10px] text-slate-400 mt-2">📍 ${p.latitude.toFixed(5)}, ${p.longitude.toFixed(5)}
+        ${p.user_id === USER_ID ? `<button onclick="remover(${p.id})" class="ml-2 text-red-500 font-bold">excluir</button>` : ''}</p></div></article>`;
+  }
+  async function remover(id) {
+    if (!confirm('Excluir este registro?')) return;
+    try { await api('/api/plantas/' + id, { method: 'DELETE' }); carregar(); } catch (e) { alert(e.message); }
+  }
+  document.getElementById('filtroCidade').addEventListener('change', carregar);
+  if (document.getElementById('abaVal')) {
+    document.getElementById('abaVal').addEventListener('click', () => trocarAba('validadas'));
+    document.getElementById('abaMeus').addEventListener('click', () => trocarAba('meus'));
+  }
+
+  // --- envio ---
+  const posicao = () => new Promise((ok, erro) => {
+    if (!navigator.geolocation) return erro(new Error('Seu navegador não suporta geolocalização.'));
+    navigator.geolocation.getCurrentPosition(ok, (e) => erro(new Error(e.code === 1
+      ? 'Permissão de localização negada. Libere o acesso nas configurações do navegador.' : 'Não foi possível obter sua localização.')),
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+  });
+  // Reduz a foto no navegador (lado maior 1280 px, JPEG) para caber no limite de corpo da Vercel.
+  async function comprimir(file) {
+    const url = URL.createObjectURL(file);
+    const img = await new Promise((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => erro(new Error('Arquivo de imagem inválido.')); i.src = url; });
+    const esc_ = Math.min(1, 1280 / Math.max(img.width, img.height));
+    const cv = document.createElement('canvas'); cv.width = Math.round(img.width * esc_); cv.height = Math.round(img.height * esc_);
+    cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
+    let q = 0.85, d = cv.toDataURL('image/jpeg', q);
+    while (d.length * 0.75 > 2.2 * 1024 * 1024 && q > 0.4) { q -= 0.1; d = cv.toDataURL('image/jpeg', q); }
+    return d;
+  }
+  const form = document.getElementById('formPlanta');
+  if (form) {
+    document.getElementById('foto').addEventListener('change', (e) => {
+      const f = e.target.files[0], p = document.getElementById('previa');
+      if (f) { p.src = URL.createObjectURL(f); p.classList.remove('hidden'); }
+    });
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const btn = document.getElementById('btnEnviar'), msg = document.getElementById('msg');
+      const status = (t, cor = 'text-slate-500') => { msg.className = 'text-xs font-medium ' + cor; msg.textContent = t; };
+      btn.disabled = true;
+      try {
+        status('📍 Obtendo localização...');
+        const pos = await posicao();
+        status('🖼️ Preparando imagem...');
+        const imagem = await comprimir(document.getElementById('foto').files[0]);
+        status('☁️ Enviando...');
+        const j = await api('/api/plantas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+          imagem, latitude: pos.coords.latitude, longitude: pos.coords.longitude, precisao: pos.coords.accuracy,
+          nome_popular: document.getElementById('nome').value, descricao: document.getElementById('desc').value }) });
+        status('✅ ' + j.message, 'text-emerald-700');
+        form.reset(); document.getElementById('previa').classList.add('hidden'); if (document.getElementById('abaMeus')) trocarAba('meus');
+      } catch (e) { status('❌ ' + e.message, 'text-red-600'); } finally { btn.disabled = false; }
+    });
+  }
+  carregar();
+</script>
+</body></html>

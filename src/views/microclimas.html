@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="pt-br">
+<head><%- include('partials/head.html', { titulo: 'Microclimas', charts: true, leaflet: false }) %></head>
+<body class="pb-12">
+<%- include('partials/nav.html', { ativo: 'microclimas' }) %>
+<%- include('partials/banner.html', { titulo: '🏖️ × ⛰️ Litoral vs. Altitude', subtitulo: 'Camaçari (≈ 36 m, maritimidade) comparada a Vitória da Conquista (≈ 923 m, planalto)' }) %>
+<main class="max-w-7xl mx-auto px-4 space-y-6">
+  <div class="glass-card p-4 flex flex-wrap items-end gap-3">
+    <div><label class="lbl">Período</label><select id="periodo" class="form-input">
+      <option value="">Ano corrente</option><option value="7">Últimos 7 dias</option><option value="30">Últimos 30 dias</option><option value="90">Últimos 90 dias</option></select></div>
+    <span id="status" class="text-xs text-slate-500"></span>
+  </div>
+  <div id="resumo" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
+  <p id="leitura" class="glass-card p-5 text-sm text-slate-700 leading-relaxed"></p>
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div class="glass-card p-6"><h3 class="font-bold text-gray-700 mb-2 text-xs uppercase">🕐 Perfil térmico médio por hora do dia</h3><div style="height:280px"><canvas id="gHora"></canvas></div></div>
+    <div class="glass-card p-6"><h3 class="font-bold text-gray-700 mb-2 text-xs uppercase">↕️ Amplitude térmica diária</h3><div style="height:280px"><canvas id="gAmp"></canvas></div></div>
+    <div class="glass-card p-6"><h3 class="font-bold text-gray-700 mb-2 text-xs uppercase">🌬️ Vento médio por hora do dia (km/h)</h3><div style="height:280px"><canvas id="gVento"></canvas></div></div>
+    <div class="glass-card p-6"><h3 class="font-bold text-gray-700 mb-2 text-xs uppercase">📊 Indicadores lado a lado</h3><div style="height:280px"><canvas id="gBarras"></canvas></div></div>
+  </div>
+</main>
+<%- include('partials/footer.html') %>
+<%- include('partials/scripts.html') %>
+<script>
+  async function carregar() {
+    const st = document.getElementById('status'); st.textContent = 'Carregando...';
+    try { const d = document.getElementById('periodo').value; render(await api('/api/microclimas' + (d ? '?dias=' + d : ''))); st.textContent = ''; }
+    catch (e) { st.textContent = '❌ ' + e.message; }
+  }
+  function render(j) {
+    const [A, B] = [j.referencias.litoral, j.referencias.planalto], a = j.cidades[A], b = j.cidades[B];
+    document.getElementById('resumo').innerHTML = [A, B].map((s) => { const c = cidade(s), r = j.cidades[s].resumo;
+      return `<div class="glass-card p-5" style="border-top:4px solid ${c.cor}"><h4 class="font-bold">${esc(c.nome)}</h4><p class="text-[11px] text-slate-500 mb-2">${esc(c.perfil)} • ${c.altitudeM} m</p>
+      <p class="text-3xl font-light">${fmt(r.tempMedia, 1, '°C')}</p><p class="text-[11px] text-slate-500">média • máx ${fmt(r.tempMax, 1)}° • mín ${fmt(r.tempMin, 1)}°</p>
+      <p class="text-xs mt-2">↕️ amplitude diária ${fmt(r.amplitudeMedia, 1, '°C')} • 💧 ${fmt(r.umidMedia, 0, '%')} • 🌬️ ${fmt(r.ventoMedio, 1, ' km/h')}</p></div>`; }).join('') +
+      `<div class="glass-card p-5 bg-slate-50"><h4 class="font-bold">Diferença (Conquista − Camaçari)</h4>
+      <ul class="text-sm mt-2 space-y-1"><li>🌡️ Temperatura média: <b>${fmt(j.delta.tempMedia, 1, ' °C')}</b></li><li>↕️ Amplitude diária: <b>${fmt(j.delta.amplitudeMedia, 1, ' °C')}</b></li><li>💧 Umidade: <b>${fmt(j.delta.umidMedia, 0, ' p.p.')}</b></li><li>🌬️ Vento médio: <b>${fmt(j.delta.ventoMedio, 1, ' km/h')}</b></li><li>🥵 Sensação média: <b>${fmt(j.delta.sensMedia, 1, ' °C')}</b></li></ul></div>`;
+    const g = j.gradiente;
+    document.getElementById('leitura').innerHTML = j.delta.tempMedia == null ? 'Sem dados suficientes para comparar neste período.' :
+      `Entre as duas cidades há <b>${g.diferencaAltitudeM} m</b> de diferença de altitude. Pelo gradiente térmico padrão (6,5 °C/km) esperaria-se cerca de <b>${fmt(g.esperadoC, 1, ' °C')}</b>; a diferença observada na média foi de <b>${fmt(g.observadoC, 1, ' °C')}</b>.
+      A amplitude diária média é de <b>${fmt(a.resumo.amplitudeMedia, 1, ' °C')}</b> no litoral contra <b>${fmt(b.resumo.amplitudeMedia, 1, ' °C')}</b> no planalto — o oceano atua como regulador térmico em Camaçari, enquanto o ar mais seco e a altitude favorecem maior variação diária em Vitória da Conquista.
+      <span class="text-[11px] text-slate-400 block mt-1">${esc(g.referencia)}. Valores observados refletem as leituras horárias coletadas, não estações oficiais.</span>`;
+    const h = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0') + 'h');
+    grafico('gHora', { type: 'line', data: { labels: h, datasets: [A, B].map((s) => serie(s, cidade(s).nome, j.cidades[s].perfilHorario.map((x) => x.temp))) } });
+    grafico('gVento', { type: 'line', data: { labels: h, datasets: [A, B].map((s) => serie(s, cidade(s).nome, j.cidades[s].perfilHorario.map((x) => x.vento))) } });
+    const datas = [...new Set([...a.diario, ...b.diario].map((x) => x.data))].sort();
+    const amp = (c) => datas.map((d) => { const x = c.diario.find((y) => y.data === d); return x && x.completo ? x.amplitude : null; });
+    grafico('gAmp', { type: 'line', data: { labels: datas.map((d) => d.slice(8) + '/' + d.slice(5, 7)), datasets: [serie(A, cidade(A).nome, amp(a)), serie(B, cidade(B).nome, amp(b))] }, options: { scales: { x: { ticks: { maxTicksLimit: 12, font: { size: 9 } } } } } });
+    const ind = [['Média', 'tempMedia'], ['Máxima', 'tempMax'], ['Mínima', 'tempMin'], ['Amplitude', 'amplitudeMedia'], ['Sensação', 'sensMedia'], ['Vento', 'ventoMedio']];
+    grafico('gBarras', { type: 'bar', data: { labels: ind.map((i) => i[0]), datasets: [A, B].map((s) => ({ label: cidade(s).nome, data: ind.map((i) => j.cidades[s].resumo[i[1]]), backgroundColor: cidade(s).cor })) } });
+  }
+  document.getElementById('periodo').addEventListener('change', carregar);
+  carregar();
+</script>
+</body></html>

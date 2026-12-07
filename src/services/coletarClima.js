@@ -1,235 +1,115 @@
+// Fonte dos dados: Climatempo (https://www.climatempo.com.br) — páginas públicas de previsão, usadas apenas para fins
+// acadêmicos (TCC). Crédito ao site. (Os testes iniciais usaram O Tempo: https://www.otempo.com.br/tempo.)
 const axios = require('axios');
 const cheerio = require('cheerio');
 const { PrevisaoHistorica } = require('../models/index');
-const { getAttrSafe, getTextSafe, getDateBr } = require('../utils/helpers');
+const { getAttrSafe, getTextSafe, agoraBr } = require('../utils/helpers');
+const { resolverCidade } = require('../config/cidades');
 
-async function coletarClimaAtual(
-  salvarDados = false,
-  cidade = { nome: 'Camacari-BA', id: 892 },
-) {
+const BASE = 'https://www.climatempo.com.br';
+const HTTP = { timeout: 8000, headers: { 'User-Agent': 'Mozilla/5.0 (compatible; EcoClimaTCC/3.0)' } };
+
+// Aceita { nome, id } ou o nome/slug de uma cidade monitorada (usa o id do Climatempo de config/cidades.js).
+function normalizarCidade(entrada) {
+  if (entrada && typeof entrada === 'object' && entrada.id) return { nome: entrada.nome, id: entrada.id };
+  const c = resolverCidade(entrada);
+  if (!c || !c.climatempoId) throw new Error(`Cidade sem id do Climatempo configurado: ${typeof entrada === 'string' ? entrada : entrada?.nome}`);
+  return { nome: c.dbNome, id: c.climatempoId };
+}
+
+const slug = (nome) => nome
+  .replaceAll(' ', '-').normalize('NFD').replace(/[Çç]/g, 'c').replace(/[̀-ͯ]/g, '')
+  .replace(/[^a-zA-Z0-9-]/g, '').toLowerCase();
+
+async function coletarClimaAtual(salvarDados = false, entrada = 'Camacari-BA') {
   try {
-    const idCidade = cidade.id;
-    const cidadeFormatada = cidade.nome
-      .replaceAll(' ', '-')
-      .normalize('NFD')
-      .replace(/[Çç]/g, 'c')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-zA-Z0-9-]/g, '') // ← Adicionado o hífen aqui
-      .replace(/\s+/g, '')
-      .toLowerCase();
+    const cidade = normalizarCidade(entrada);
+    const response = await axios.get(`${BASE}/previsao-do-tempo/agora/cidade/${cidade.id}/${slug(cidade.nome)}`, HTTP);
+    const $ = cheerio.load(response.data);
 
-    const response = await axios.get(
-      `https://www.climatempo.com.br/previsao-do-tempo/agora/cidade/${idCidade}/${cidadeFormatada}`,
-    );
-    const html = response.data;
-    const $ = cheerio.load(html);
+    const climaAtual = $('.now-forecast-card').map((i, el) => {
+      const $el = $(el);
+      const $imgClima = $el.find('img.now-forecast-card__weather-icon');
+      const $elTemp = $el.find('span.now-forecast-card__temperature');
+      const metricas = { vento: '', umidade: '', sensacaoTermica: '' };
 
-    const climaAtual = $('.now-forecast-card')
-      .map((i, el) => {
-        const $el = $(el);
+      $el.find('.now-forecast-card__metric').each((j, m) => {
+        const nome = $(m).find('.now-forecast-card__metric-heading').text().replace(/\s+/g, '').toLowerCase();
+        let valor = $(m).find('.now-forecast-card__metric-value').text().replace(/\s+/g, '');
+        valor = valor.includes('-') ? valor.split('-')[1] : valor;
+        if (nome.includes('vento')) metricas.vento = valor;
+        else if (nome.includes('umidade')) metricas.umidade = valor;
+        else if (nome.includes('sensa')) metricas.sensacaoTermica = valor;
+      });
 
-        // Agora use $el.find em vez de el.find
-        let $imgClima = $el.find('img.now-forecast-card__weather-icon');
+      const src = getAttrSafe($imgClima, 'src').replace(/\s+/g, '');
+      return {
+        horario: agoraBr().hora,
+        temperatura: getTextSafe($elTemp).replace(/\s+/g, '').replaceAll('°', ''),
+        vento: metricas.vento,
+        umidade: metricas.umidade,
+        sensacaoTermica: metricas.sensacaoTermica,
+        clima: getAttrSafe($imgClima, 'alt'),
+        linkClima: /^https?:/.test(src) ? src : (src ? BASE + src : ''),
+      };
+    }).get();
 
-        let $elTemp = $el.find('span.now-forecast-card__temperature');
+    const atual = climaAtual[0];
+    if (!atual || !atual.temperatura) throw new Error('Layout do Climatempo mudou ou página sem dados.');
 
-        const metricas = {
-          vento: '',
-          umidade: '',
-          sensacaoTermica: '',
-        };
+    // Formato usado pelo restante do sistema (home e banco): lista nome/valor.
+    const infoDia = [
+      { nome: 'Ventos', valor: atual.vento },
+      { nome: 'Umidade', valor: atual.umidade },
+      { nome: 'Sensação', valor: atual.sensacaoTermica },
+    ].filter((i) => i.valor);
 
-        $el.find('.now-forecast-card__metric').each((i, el) => {
-          const nome = $(el)
-            .find('.now-forecast-card__metric-heading')
-            .text()
-            .replace(/\s+/g, '');
-          let valor = $(el)
-            .find('.now-forecast-card__metric-value')
-            .text()
-            .replace(/\s+/g, '');
+    if (salvarDados) await PrevisaoHistorica.registrar(cidade.nome, { ...atual, infoDia });
 
-          valor = valor.includes('-') ? valor.split('-')[1] : valor;
-          //const linkIcon = $(el)
-          //   .find(
-          //     '.now-forecast-card__metric-icon.now-forecast-card__metric-icon--wind',
-          //   )
-          //   .attr('src')
-          //   .replace(/\s+/g, ''),
-          if (nome.toLowerCase().includes('vento')) {
-            metricas.vento = valor;
-          } else if (nome.toLowerCase().includes('umidade')) {
-            metricas.umidade = valor;
-          } else if (
-            nome.toLowerCase().includes('sensacao') ||
-            nome.includes('sensaçãotérmica') ||
-            nome.includes('sensa')
-          ) {
-            metricas.sensacaoTermica = valor;
-          }
-        });
-
-        return {
-          horario: getDateBr().toLocaleTimeString('en-US', {
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
-            hour12: false, // Garante formato 24h (ex: 21:00 em vez de 09:00 PM)
-          }),
-          temperatura: getTextSafe($elTemp)
-            .replace(/\s+/g, '')
-            .replaceAll('°', ''),
-          vento: metricas.vento,
-          umidade: metricas.umidade,
-          sensacaoTermica: metricas.sensacaoTermica,
-          clima: getAttrSafe($imgClima, 'alt'),
-          linkClima:
-            'https://www.climatempo.com.br' +
-            getAttrSafe($imgClima, 'src').replace(/\s+/g, ''),
-        };
-      })
-      .get();
-
-    const horarioAtual = new Date(getDateBr()).getHours();
-    console.log(horarioAtual);
-    // if (horarioAtual <= parseInt(previsaoDia[0].horario)) {
-    //   previsaoDia.shift();
-    // }
-
-    // INTEGRACAO COM MODELOS ---
-    if (salvarDados) {
-      if (climaAtual.length > 0) {
-        // Combinar climaAtual com infoDia para a previsão diária
-        const dadosDiaria = {
-          ...climaAtual[0],
-        };
-
-        // Adicionar registro à Tabela 3 (Histórico) - COPIA os dados da Tabela 1, incluindo infoDia
-        await PrevisaoHistorica.registrar(cidade.nome, dadosDiaria);
-      }
-    }
-
-    console.log(`Dados dos climas de ${cidade}.`);
-
-    return {
-      dadosAtual: climaAtual[0],
-      cidade: cidade.nome,
-    };
+    return { dadosAtual: atual, infoDia, cidade: cidade.nome, dadosSemanais: [] };
   } catch (error) {
     console.error('Erro ao coletar dados do clima:', error.message);
-    return {
-      dadosAtual: null,
-      cidade: null,
-    };
+    return { dadosAtual: null, infoDia: null, cidade: null, dadosSemanais: null };
   }
 }
 
-async function coletarClimaHoje(cidade = 'Camaçari-BA') {
-  const idCidade = cidade.id;
-  const cidadeFormatada = cidade.nome
-    .replaceAll(' ', '-')
-    .normalize('NFD')
-    .replace(/[Çç]/g, 'c')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-zA-Z0-9-]/g, '') // ← Adicionado o hífen aqui
-    .replace(/\s+/g, '')
-    .toLowerCase();
-
-  const response = await axios.get(
-    `https://www.climatempo.com.br/previsao-do-tempo/cidade/${idCidade}/${cidadeFormatada}`,
-  );
-  const html = response.data;
-  const $ = cheerio.load(html);
-  const previsaoDia = $('div.hourly-forecast-carousel__track')
-    .map((i, el) => {
-      return {
-        horario: $(el)
-          .find('.hourly-forecast-card__time')
-          .text()
-          .replace(/\s+/g, ''),
-        temperatura: $(el)
-          .find('.hourly-forecast-card__temp')
-          .text()
-          .replace(/\s+/g, '')
-          .replaceAll('°', ''),
-        clima: $(el)
-          .find('.hourly-forecast-card__weather-icon')
-          .attr('alt')
-          .trim(),
-        linkClima:
-          'https://www.climatempo.com.br/' +
-          $(el)
-            .find('.hourly-forecast-card__weather-icon')
-            .attr('data-src')
-            .replace(/\s+/g, ''),
-      };
-    })
-    .get();
-
-  const infoDia = $('div.today-forecast-card__grid')
-    .map((i, el) => {
-      return {
-        nome: $(el)
-          .find('.daily-variables-grid__title')
-          .text()
-          .replace(/\s+/g, ''),
-        valor: $(el).find('.daily-variables-grid__values').text().trim(),
-        linkIcon:
-          'https://www.climatempo.com.br/' +
-          $(el)
-            .find('.daily-variables-grid__icon')
-            .attr('src')
-            .replace(/\s+/g, ''),
-      };
-    })
-    .get();
+// Previsão por hora do dia (ainda não usada pelas telas).
+async function coletarClimaHoje(entrada = 'Camacari-BA') {
+  const cidade = normalizarCidade(entrada);
+  const { data } = await axios.get(`${BASE}/previsao-do-tempo/cidade/${cidade.id}/${slug(cidade.nome)}`, HTTP);
+  const $ = cheerio.load(data);
+  const previsaoDia = $('.hourly-forecast-card').map((i, el) => ({
+    horario: $(el).find('.hourly-forecast-card__time').text().replace(/\s+/g, ''),
+    temperatura: $(el).find('.hourly-forecast-card__temp').text().replace(/\s+/g, '').replaceAll('°', ''),
+    clima: getAttrSafe($(el).find('.hourly-forecast-card__weather-icon'), 'alt').trim(),
+  })).get();
+  const infoDia = $('div.today-forecast-card__grid').map((i, el) => ({
+    nome: $(el).find('.daily-variables-grid__title').text().replace(/\s+/g, ''),
+    valor: $(el).find('.daily-variables-grid__values').text().trim(),
+  })).get();
+  return { previsaoDia, infoDia, cidade: cidade.nome };
 }
 
-async function coletarClimaSemana(cidade = 'Camaçari-BA') {
-  const idCidade = cidade.id;
-  const cidadeFormatada = cidade.nome
-    .replaceAll(' ', '-')
-    .normalize('NFD')
-    .replace(/[Çç]/g, 'c')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-zA-Z0-9-]/g, '') // ← Adicionado o hífen aqui
-    .replace(/\s+/g, '')
-    .toLowerCase();
-
-  const response = await axios.get(
-    `https://www.climatempo.com.br/previsao-do-tempo/15-dias/cidade/${idCidade}/${cidadeFormatada}`,
-  );
-  const html = response.data;
-  const $ = cheerio.load(html);
-  const previsoesDias = $('.agg-daily__header')
-    .map((i, el) => {
-      const $el = $(el);
-      // const $item = $el.parent().parent(); pegar o avô do elemento
-
-      // Agora use $el.find em vez de el.find
-      let $imgClima = $item.find('.agg-daily__icon.lazyloaded');
-
-      return {
-        nomeDia: $item.find('.weekday').text().trim(),
-        dia: $item.find('.date-inside-circle__day').text().trim(),
-        tempMin: $item
-          .find('.agg-daily__temp.-min')
-          .text()
-          .replace(/\s+/g, '')
-          .replaceAll('°', ''),
-        tempMax: $item
-          .find('.agg-daily__temp.-max')
-          .text()
-          .replace(/\s+/g, '')
-          .replaceAll('°', ''),
-        // Usa a função segura: se não tiver imagem, retorna string vazia em vez de crashar
-        clima: getAttrSafe($imgClima, 'alt'),
-        linkClima:
-          'https://www.climatempo.com.br/' +
-          getAttrSafe($imgClima, 'data-src').replace(/\s+/g, ''),
-      };
-    })
-    .get();
+// Previsão de 15 dias (ainda não usada pelas telas).
+async function coletarClimaSemana(entrada = 'Camacari-BA') {
+  const cidade = normalizarCidade(entrada);
+  const { data } = await axios.get(`${BASE}/previsao-do-tempo/15-dias/cidade/${cidade.id}/${slug(cidade.nome)}`, HTTP);
+  const $ = cheerio.load(data);
+  const dadosSemanais = $('.agg-daily__header').map((i, el) => {
+    const $item = $(el).parent().parent();
+    const $img = $item.find('.agg-daily__icon');
+    return {
+      nomeDia: $item.find('.weekday').text().trim(),
+      dia: $item.find('.date-inside-circle__day').text().trim(),
+      tempMin: $item.find('.agg-daily__temp.-min').text().replace(/\s+/g, '').replaceAll('°', ''),
+      tempMax: $item.find('.agg-daily__temp.-max').text().replace(/\s+/g, '').replaceAll('°', ''),
+      clima: getAttrSafe($img, 'alt'),
+    };
+  }).get();
+  return { dadosSemanais, cidade: cidade.nome };
 }
 
-module.exports = { coletarClimaAtual, coletarClimaHoje, coletarClimaSemana };
+module.exports = coletarClimaAtual;
+module.exports.coletarClimaAtual = coletarClimaAtual;
+module.exports.coletarClimaHoje = coletarClimaHoje;
+module.exports.coletarClimaSemana = coletarClimaSemana;

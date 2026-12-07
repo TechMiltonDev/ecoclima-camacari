@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="pt-br">
+<head><%- include('partials/head.html', { titulo: 'Entrar', charts: false, leaflet: false }) %></head>
+<body class="pb-12">
+<%- include('partials/nav.html', { ativo: 'login' }) %>
+<%- include('partials/banner.html', { titulo: 'Entrar no EcoClima', subtitulo: 'Receba um link de acesso no seu e-mail — sem senha' }) %>
+<main class="max-w-md mx-auto px-4">
+  <div class="glass-card p-8 border-t-4 border-emerald-500">
+    <% if (locals.erroMsg) { %><p class="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs"><%= erroMsg %></p><% } %>
+    <form id="form" class="space-y-4">
+      <p class="text-sm text-slate-600">Informe seu e-mail e enviaremos um link para entrar. Se for sua primeira vez, a conta é criada automaticamente. Não pedimos nem guardamos senha.</p>
+      <div><label class="lbl" for="nome">Nome (opcional, só no 1º acesso)</label><input id="nome" maxlength="100" autocomplete="name" class="form-input" placeholder="Seu nome"></div>
+      <div><label class="lbl" for="email">E-mail *</label><input id="email" type="email" required autocomplete="email" class="form-input" placeholder="voce@email.com"></div>
+      <button id="btn" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl py-3 text-sm font-semibold">Enviar link de acesso</button>
+      <p id="msg" class="text-xs hidden p-3 rounded-xl"></p>
+    </form>
+    <p class="text-[11px] text-slate-400 mt-6 text-center">O link vale por 15 minutos. Validadores e administradores são definidos pelo administrador do site, na aba Admin.</p>
+  </div>
+</main>
+<%- include('partials/footer.html') %>
+<script>
+  const proximo = <%- JSON.stringify(locals.proximo || '/flora') %>;
+  document.getElementById('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('btn'), msg = document.getElementById('msg');
+    btn.disabled = true; btn.textContent = 'Enviando...';
+    try {
+      const r = await fetch('/auth/enviar-link', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: document.getElementById('email').value, nome: document.getElementById('nome').value, next: proximo }) });
+      const d = await r.json();
+      msg.textContent = d.message || 'Erro ao enviar.';
+      msg.className = 'text-xs p-3 rounded-xl border ' + (d.sucesso ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-red-50 border-red-200 text-red-700');
+    } catch { msg.textContent = 'Falha de conexão. Tente novamente.'; msg.className = 'text-xs p-3 rounded-xl border bg-red-50 border-red-200 text-red-700'; }
+    btn.disabled = false; btn.textContent = 'Enviar link de acesso';
+  });
+</script>
+</body></html>

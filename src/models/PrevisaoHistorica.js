@@ -1,11 +1,14 @@
+// models/PrevisaoHistorica.js
 const db = require('../config/database');
-const { getDateBr } = require('../utils/helpers');
+const { agoraBr } = require('../utils/helpers');
+const { garantirColunas } = require('./schema');
 
 class PrevisaoHistorica {
   static tableName = 'previsoes_historicas';
 
-  // 🗄️ Cria/Verifica a tabela própria do histórico
+  // 🗄️ Cria a tabela própria do histórico
   static async createTable() {
+    // models/PrevisaoHistorica.js - Dentro de createTable()
     const sql = `
   CREATE TABLE IF NOT EXISTS ${this.tableName} (
     id INT AUTO_INCREMENT PRIMARY KEY,
@@ -16,7 +19,6 @@ class PrevisaoHistorica {
     link_clima VARCHAR(500),
     umidade_valor VARCHAR(10),
     raio_uv_valor VARCHAR(10),
-    sensacao_termica_valor VARCHAR(10),
     ventos_valor VARCHAR(10),
     created_at DATETIME NOT NULL,
     INDEX idx_cidade_created (cidade, created_at),
@@ -25,22 +27,16 @@ class PrevisaoHistorica {
 `;
 
     await db.query(sql);
+    // Bancos criados antes da coleta pelo Climatempo não têm esta coluna (só adiciona, nunca altera dados).
+    await garantirColunas(this.tableName, { sensacao_termica_valor: 'VARCHAR(10) NULL' });
     console.log(`✅ Tabela '${this.tableName}' verificada/criada.`);
   }
 
-  // 📥 Método para salvar histórico e retornar o ID correto
+  // 📥 Método independente para salvar histórico (recebe dados brutos)
   static async registrar(cidade, dados) {
-    const {
-      horario,
-      temperatura,
-      vento,
-      umidade,
-      sensacaoTermica,
-      clima,
-      linkClima,
-    } = dados;
-    const data = getDateBr();
-    const createdAtBrasilia = data.toISOString().slice(0, 19).replace('T', ' ');
+    const { horario, temperatura, clima, linkClima, vento, umidade, sensacaoTermica, infoDia = [] } = dados;
+    const doInfo = (t) => infoDia.find((item) => item.nome?.includes(t))?.valor;
+    const createdAtBrasilia = agoraBr().datetime; // horário de Brasília, independente do fuso do servidor
 
     const sql = `
     INSERT INTO ${this.tableName} (
@@ -49,65 +45,68 @@ class PrevisaoHistorica {
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `;
 
-    const res = await db.query(sql, [
+    const [result] = await db.query(sql, [
       cidade,
       horario,
       temperatura,
       clima,
       linkClima,
-      umidade || null,
-      null,
+      umidade || doInfo('Umidade') || null,
+      doInfo('RaioUV') || null,
       sensacaoTermica || null,
-      vento || null,
-      createdAtBrasilia,
+      vento || doInfo('Ventos') || null,
+      createdAtBrasilia, // Enviando a data correta aqui
     ]);
 
-    // Trata se o retorno do driver (mysql2/mariadb) for array ou objeto direto
-    const result = Array.isArray(res) ? res[0] : res;
-    const insertedId = result?.insertId || result?.insertid;
-
     console.log(
-      `📦 Histórico salvo: ${cidade} às ${horario} (ID: ${insertedId})`,
+      `📦 Histórico salvo: ${cidade} às ${horario} (ID: ${result.insertId})`,
     );
-    return { id: insertedId, cidade, horario };
+    return { id: result.insertId, cidade, horario };
   }
 
-  // 🔍 Busca os N registros mais recentes, reordenando em ordem crescente (mais novo ao final)
-  static async buscarPorCidade(cidade, limite = 100) {
-    const sql = `
-      SELECT * FROM (
-        SELECT * FROM ${this.tableName} 
-        WHERE cidade = ? 
-        ORDER BY id DESC 
-        LIMIT ?
-      ) AS sub
-      ORDER BY id ASC
-    `;
-    const res = await db.query(sql, [cidade, Number(limite)]);
-    const rows = Array.isArray(res) ? (Array.isArray(res[0]) ? res[0] : res) : res;
+  // 📈 Leituras (colunas essenciais) de todas as cidades em um intervalo — base das análises
+  static async listarAmostras(inicio, fim) {
+    const [rows] = await db.query(
+      `SELECT cidade, created_at, temperatura, clima, umidade_valor, raio_uv_valor, ventos_valor
+       FROM ${this.tableName}
+       WHERE created_at >= ? AND created_at <= ?
+       ORDER BY created_at ASC`,
+      [inicio, fim],
+    );
     return rows;
   }
 
-  // 🔍 Busca por período específico (Crescente por ID)
+  // 🔍 Busca histórico de uma cidade (todos os registros)
+  static async buscarPorCidade(cidade, limite = 100) {
+    limite = Math.min(Math.max(parseInt(limite, 10) || 100, 1), 5000);
+    const sql = `
+      SELECT * FROM ${this.tableName} 
+      WHERE cidade = ? 
+      ORDER BY created_at DESC 
+      LIMIT ?
+    `;
+    const [rows] = await db.query(sql, [cidade, limite]);
+    return rows;
+  }
+
+  // 🔍 Busca por período específico
   static async buscarPorPeriodo(cidade, dataInicio, dataFim) {
     const sql = `
       SELECT * FROM ${this.tableName} 
       WHERE cidade = ? 
       AND created_at BETWEEN ? AND ?
-      ORDER BY id ASC
+      ORDER BY created_at ASC
     `;
-    const res = await db.query(sql, [cidade, dataInicio, dataFim]);
-    const rows = Array.isArray(res) ? (Array.isArray(res[0]) ? res[0] : res) : res;
+    const [rows] = await db.query(sql, [cidade, dataInicio, dataFim]);
     return rows;
   }
 
   // 📊 Conta quantos registros existem para uma cidade
   static async contarPorCidade(cidade) {
-    const res = await db.query(
+    const [rows] = await db.query(
       `SELECT COUNT(*) as total FROM ${this.tableName} WHERE cidade = ?`,
       [cidade],
     );
-    const rows = Array.isArray(res) ? (Array.isArray(res[0]) ? res[0] : res) : res;
     return rows[0].total;
   }
 }

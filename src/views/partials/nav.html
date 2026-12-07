@@ -1,0 +1,19 @@
+<% const itens = [['inicio','/','Início'],['climas','/climas','Histórico'],['analises','/analises','Análises'],['microclimas','/microclimas','Microclimas'],['sazonal','/sazonal','Sazonal'],['flora','/flora','Flora'],['mapa','/mapa','Mapa']];
+   const papel = locals.user ? locals.user.papel : null;
+   if (papel === 'validador' || papel === 'admin') itens.push(['validacao','/validacao','✔ Validação']);
+   if (papel === 'admin') itens.push(['admin','/admin','⚙ Admin']); %>
+<nav class="bg-emerald-950 text-white text-xs sticky top-0 z-[1000] shadow">
+  <div class="max-w-7xl mx-auto px-3 flex items-center gap-1 overflow-x-auto whitespace-nowrap">
+    <a href="/" class="font-bold tracking-tight py-3 pr-3 text-emerald-300">🌿 EcoClima</a>
+    <% itens.forEach(function (i) { %>
+      <a href="<%= i[1] %>" class="px-3 py-3 font-semibold hover:bg-emerald-800 <%= locals.ativo === i[0] ? 'bg-emerald-800 text-yellow-300' : '' %>"><%= i[2] %></a>
+    <% }) %>
+    <span class="flex-1"></span>
+    <% if (locals.user) { %>
+      <span class="px-2 opacity-80">👤 <%= String(user.nome).split(' ')[0] %><% if (papel && papel !== 'usuario') { %> <em class="not-italic text-yellow-300">(<%= papel %>)</em><% } %></span>
+      <button onclick="fetch('/logout',{method:'POST'}).then(()=>location.href='/')" class="px-3 py-3 hover:bg-emerald-800 font-semibold">Sair</button>
+    <% } else { %>
+      <a href="/login" class="px-3 py-3 hover:bg-emerald-800 font-semibold">Entrar</a>
+    <% } %>
+  </div>
+</nav>

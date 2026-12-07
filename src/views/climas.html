@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="pt-br">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Histórico Climático - EcoClima</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      body {
+        font-family: 'Inter', sans-serif;
+        background: #f8fafc;
+        color: #1e293b;
+      }
+      .glass-card {
+        background: white;
+        border: 1px solid #e2e8f0;
+        border-radius: 1.5rem;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+      }
+      .alert-pulse {
+        animation: pulse 2s infinite;
+      }
+      @keyframes pulse {
+        0% { transform: scale(1); }
+        50% { transform: scale(1.01); }
+        100% { transform: scale(1); }
+      }
+      /* Estilos específicos para a tabela de histórico */
+      .table-container {
+        overflow-x: auto;
+        border-radius: 1rem;
+        border: 1px solid #e2e8f0;
+      }
+      .table-container table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.875rem;
+      }
+      .table-container th {
+        background: #f1f5f9;
+        padding: 0.75rem 1rem;
+        text-align: left;
+        font-weight: 600;
+        color: #334155;
+        border-bottom: 2px solid #e2e8f0;
+        white-space: nowrap;      }
+      .table-container td {
+        padding: 0.75rem 1rem;
+        border-bottom: 1px solid #f1f5f9;
+        color: #475569;
+      }
+      .table-container tr:hover {
+        background: #f8fafc;
+      }
+      .table-container a {
+        color: #059669;
+        text-decoration: none;
+        font-weight: 500;
+      }
+      .table-container a:hover {
+        text-decoration: underline;
+      }
+      .form-input, .form-select { width: 100%; background: #f8fafc; border: 1px solid #e2e8f0; padding: .75rem; border-radius: .75rem; font-size: .875rem; outline-color: #10b981; }
+      .btn-primary { background: #059669; color: #fff; padding: .75rem 1.5rem; border-radius: .75rem; font-size: .75rem; font-weight: 700; box-shadow: 0 2px 6px rgba(0,0,0,.15); }
+      .btn-primary:hover { background: #047857; } .btn-primary:disabled { opacity: .5; cursor: not-allowed; }
+      .filter-group label { display: block; font-size: 10px; font-weight: 700; text-transform: uppercase; color: #9ca3af; margin-bottom: .25rem; }
+    </style>
+  </head>
+  <body class="pb-12">
+    <%- include('partials/nav.html', { ativo: 'climas' }) %>
+    <!-- Header -->
+    <header class="bg-emerald-800 text-white p-6 md:p-10 text-center shadow-lg mb-8 relative">
+      <div class="absolute top-2 left-2 bg-yellow-500 text-emerald-950 text-[9px] font-bold px-2 py-1 rounded">
+        PROJETO TCC
+      </div>
+      <h1 class="text-3xl md:text-4xl font-bold uppercase tracking-tight">
+        📊 Histórico Climático
+      </h1>
+      <p class="opacity-80 mt-2 text-sm">
+        Filtros e Consulta de Dados - EcoClima Camaçari
+      </p>
+      <div id="date-now" class="text-[10px] mt-4 font-mono tracking-widest bg-emerald-900/50 inline-block px-4 py-1 rounded-full uppercase"></div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 space-y-6">
+      
+      <!-- Painel de Filtros -->      <div class="glass-card p-6 border-t-4 border-emerald-500">
+        <h3 class="font-bold text-gray-700 mb-4 text-xs uppercase tracking-widest">
+          🔍 Filtros de Pesquisa
+        </h3>
+        
+        <form id="filtroForm" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          
+          <!-- Cidade -->
+          <div class="filter-group">
+            <label for="cidade">Cidade</label>
+            <select id="cidade" class="form-select">
+              <option value="">Ambas</option>
+              <option value="Camacari-BA">Camacari-BA</option>
+              <option value="Vitoria Da Conquista-BA">Vitoria Da Conquista-BA</option>
+            </select>
+          </div>
+
+          <!-- ID -->
+          <div class="filter-group">
+            <label for="idBusca">Buscar por ID</label>
+            <input type="number" id="idBusca" class="form-input" placeholder="Ex: 123">
+          </div>
+
+          <!-- Data Início -->
+          <div class="filter-group">
+            <label for="dataInicio">Data Início</label>
+            <input type="datetime-local" id="dataInicio" class="form-input">
+          </div>
+
+          <!-- Data Fim -->
+          <div class="filter-group">
+            <label for="dataFim">Data Fim</label>
+            <input type="datetime-local" id="dataFim" class="form-input">
+          </div>
+
+          <!-- Limite -->
+          <div class="filter-group">
+            <label for="limite">Limite</label>
+            <input type="number" id="limite" class="form-input" value="100" min="1" max="5000">
+          </div>
+
+          <!-- Ordenação: Campo -->
+          <div class="filter-group">
+            <label for="campoOrdenacao">Ordenar por</label>
+            <select id="campoOrdenacao" class="form-select">
+              <option value="created_at">Data de Registro</option>
+              <option value="clima">Clima</option>
+              <option value="umidade_valor">Umidade</option>
+              <option value="raio_uv_valor">Raio UV</option>
+              <option value="ventos_valor">Ventos</option>              <option value="temperatura">Temperatura</option>
+            </select>
+          </div>
+
+          <!-- Ordenação: Ordem -->
+          <div class="filter-group">
+            <label for="ordem">Direção</label>
+            <select id="ordem" class="form-select">
+              <option value="desc">Maior/Mais recente</option>
+              <option value="asc">Menor/Mais antigo</option>
+            </select>
+          </div>
+
+          <!-- Botão -->
+          <div class="flex items-end">
+            <button type="button" id="btnBuscar" class="btn-primary w-full" onclick="buscarDados()">
+              🔎 Buscar Dados
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Resumo do período (amplitude térmica etc.) -->
+      <div id="resumos" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+
+      <!-- Tabela de Resultados -->
+      <div class="glass-card p-6">
+        <div class="flex justify-between items-center mb-4">
+          <h3 class="font-bold text-gray-700 text-xs uppercase tracking-widest">
+            📋 Resultados
+          </h3>
+          <span id="result-count" class="text-[10px] bg-slate-100 px-3 py-1 rounded-full text-slate-600 font-bold">
+            0 registros
+          </span>
+        </div>
+
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Cidade</th>
+                <th>Horário</th>
+                <th>Temp.</th>
+                <th>Clima</th>
+                <th>Umidade</th>
+                <th>Raio UV</th>
+                <th>Ventos</th>
+                <th>Sensação</th>
+                <th>Criado em</th>
+              </tr>
+            </thead>
+            <tbody id="tabelaBody">              <tr><td colspan="10" class="text-center py-8 text-slate-400">Clique em "Buscar Dados" para carregar os registros.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-slate-900 text-slate-400 py-8 px-6 text-center mt-12 border-t-4 border-emerald-600">
+      <p class="text-[10px] uppercase tracking-widest opacity-60">
+        EcoClima • Sistema de Histórico Climático • TCC CETEP Camaçari
+      </p>
+      <p class="text-[10px] mt-2 opacity-60">Dados climáticos coletados do <a href="https://www.climatempo.com.br" target="_blank" rel="noopener noreferrer" class="underline hover:text-emerald-400">Climatempo (climatempo.com.br)</a>; registros iniciais coletados do <a href="https://www.otempo.com.br/tempo" target="_blank" rel="noopener noreferrer" class="underline hover:text-emerald-400">O Tempo (otempo.com.br)</a></p>
+    </footer>
+
+    <script>
+      // Data no header
+      document.getElementById('date-now').innerText = new Date().toLocaleDateString('pt-BR', {
+        weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+      });
+
+      async function buscarDados() {
+        const btn = document.getElementById('btnBuscar');
+        const tbody = document.getElementById('tabelaBody');
+        const countBadge = document.getElementById('result-count');
+        
+        btn.disabled = true;
+        btn.innerHTML = '⏳ Carregando...';
+        tbody.innerHTML = '<tr><td colspan="10" class="text-center py-8 text-emerald-600 font-medium">Buscando dados no servidor...</td></tr>';
+
+        const cidade = document.getElementById('cidade').value || undefined;
+        const idBusca = document.getElementById('idBusca').value.trim();
+        const dataInicio = document.getElementById('dataInicio').value;
+        const dataFim = document.getElementById('dataFim').value;
+        const limite = parseInt(document.getElementById('limite').value) || 100;
+        const campoOrdenacao = document.getElementById('campoOrdenacao').value;
+        const ordem = document.getElementById('ordem').value;
+
+        const payload = { limite };
+        if (cidade) payload.cidade = cidade;
+        if (dataInicio) payload.dataInicio = dataInicio;
+        if (dataFim) payload.dataFim = dataFim;
+
+        try {
+          const res = await fetch('/climas', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          const json = await res.json();
+          if (!json.sucesso) throw new Error(json.error || 'Erro na requisição');
+
+          let dados = json.dadosCidade || [];
+
+          // Filtro por ID (front-end)
+          if (idBusca) {
+            const idNum = parseInt(idBusca, 10);
+            dados = dados.filter(item => item.id === idNum);
+          }
+
+          // Ordenação (front-end)
+          dados.sort((a, b) => {
+            let valA = a[campoOrdenacao];
+            let valB = b[campoOrdenacao];
+
+            if (['umidade_valor', 'raio_uv_valor', 'ventos_valor', 'temperatura'].includes(campoOrdenacao)) {
+              valA = parseFloat(String(valA).replace(',', '.')) || 0;
+              valB = parseFloat(String(valB).replace(',', '.')) || 0;
+            } else if (campoOrdenacao === 'created_at') {
+              valA = new Date(valA).getTime();
+              valB = new Date(valB).getTime();
+            } else {
+              valA = (valA || '').toString().toLowerCase();
+              valB = (valB || '').toString().toLowerCase();
+            }
+
+            if (valA < valB) return ordem === 'asc' ? -1 : 1;
+            if (valA > valB) return ordem === 'asc' ? 1 : -1;
+            return 0;
+          });
+
+          renderizarTabela(dados);
+          renderResumos(json.resumos || {});
+          countBadge.innerText = `${dados.length} registro${dados.length !== 1 ? 's' : ''}`;
+          
+        } catch (error) {
+          console.error(error);
+          tbody.innerHTML = `<tr><td colspan="10" class="text-center py-8 text-red-500 font-medium">❌ Erro: ${error.message}</td></tr>`;
+          countBadge.innerText = '0 registros';
+        } finally {
+          btn.disabled = false;
+          btn.innerHTML = '🔎 Buscar Dados';
+        }
+      }
+
+      function renderizarTabela(dados) {
+        const tbody = document.getElementById('tabelaBody');
+        tbody.innerHTML = '';
+
+        if (dados.length === 0) {          tbody.innerHTML = '<tr><td colspan="10" class="text-center py-8 text-slate-400">Nenhum registro encontrado com os filtros aplicados.</td></tr>';
+          return;
+        }
+
+        dados.forEach(d => {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td class="font-mono text-[10px] font-bold text-slate-500">#${d.id}</td>
+            <td class="font-medium text-emerald-700">${d.cidade || '-'}</td>
+            <td>${d.horario_registro || '-'}</td>
+            <td class="font-bold">${d.temperatura ? d.temperatura + '°' : '-'}</td>
+            <td>${d.clima || '-'}</td>
+            <td>${d.umidade_valor || '-'}</td>
+            <td>${d.raio_uv_valor || '-'}</td>
+            <td>${d.ventos_valor || '-'}</td>
+            <td class="font-bold text-orange-600">${d.sensacao_termica != null ? d.sensacao_termica + '°' : '-'}</td>
+            <td class="text-[10px] text-slate-400">${formatarDataBR(d.created_at)}</td>
+          `;
+          tbody.appendChild(tr);
+        });
+      }
+
+      const NOMES = { camacari: 'Camaçari', 'vitoria-da-conquista': 'Vitória da Conquista' };
+      const f1 = (v, u = '') => (v == null ? '–' : String(v).replace('.', ',') + u);
+      function renderResumos(r) {
+        document.getElementById('resumos').innerHTML = Object.entries(r).filter(([, x]) => x.amostras).map(([k, x]) => `
+          <div class="glass-card p-5 border-t-4 border-emerald-500"><h4 class="font-bold text-sm text-slate-700 mb-2">${NOMES[k] || k} <span class="text-[10px] text-slate-400">(${x.amostras} leituras)</span></h4>
+          <p class="text-xs text-slate-600">🌡️ média <b>${f1(x.tempMedia, '°C')}</b> • máx <b>${f1(x.tempMax, '°C')}</b> • mín <b>${f1(x.tempMin, '°C')}</b><br>
+          ↕️ amplitude do período <b>${f1(x.amplitudePeriodo, '°C')}</b> • diária média <b>${f1(x.amplitudeMedia, '°C')}</b><br>
+          🥵 sensação média <b>${f1(x.sensMedia, '°C')}</b> • 🌬️ vento médio <b>${f1(x.ventoMedio, ' km/h')}</b></p></div>`).join('');
+      }
+
+      function formatarDataBR(txt) {
+        const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(txt || '');
+        return m ? `${m[3]}/${m[2]} ${m[4]}:${m[5]}` : '-';
+      }
+    </script>
+  </body>
+</html>

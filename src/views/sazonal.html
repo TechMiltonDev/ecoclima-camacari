@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="pt-br">
+<head><%- include('partials/head.html', { titulo: 'Histórico Sazonal', charts: true, leaflet: false }) %></head>
+<body class="pb-12">
+<%- include('partials/nav.html', { ativo: 'sazonal' }) %>
+<%- include('partials/banner.html', { titulo: '🍂 Histórico Sazonal e Tendências', subtitulo: 'Séries mensais desde 1º de janeiro cruzadas com os registros de flora' }) %>
+<main class="max-w-7xl mx-auto px-4 space-y-6">
+  <div class="glass-card p-4 flex flex-wrap items-end gap-3">
+    <div><label class="lbl">Ano</label><select id="ano" class="form-input"></select></div>
+    <span id="status" class="text-xs text-slate-500"></span>
+  </div>
+  <div id="cards" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+  <div class="glass-card p-6"><h3 class="font-bold text-gray-700 mb-1 text-xs uppercase">🌡️ Temperatura média mensal × 🌿 registros de flora</h3>
+    <p class="text-[10px] text-slate-400 mb-2">Linhas: temperatura (eixo esquerdo). Barras: plantas registradas no mês (eixo direito). Meses sem coleta aparecem vazios.</p><div style="height:320px"><canvas id="gMensal"></canvas></div></div>
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div class="glass-card p-6"><h3 class="font-bold text-gray-700 mb-2 text-xs uppercase">📈 Acumulado desde 1º de janeiro</h3><div style="height:280px"><canvas id="gAcum"></canvas></div></div>
+    <div class="glass-card p-6"><h3 class="font-bold text-gray-700 mb-2 text-xs uppercase">↕️ Amplitude, umidade e vento por mês</h3><div style="height:280px"><canvas id="gOutros"></canvas></div></div>
+  </div>
+  <div class="glass-card p-6"><h3 class="font-bold text-gray-700 mb-3 text-xs uppercase">📋 Resumo mensal</h3>
+    <div class="table-container"><table><thead><tr><th>Mês</th><th>Estação</th><th>Cidade</th><th>Média</th><th>Máx.</th><th>Mín.</th><th>Amplitude diária</th><th>Umidade</th><th>Vento</th><th>Plantas</th></tr></thead><tbody id="tab"></tbody></table></div></div>
+</main>
+<%- include('partials/footer.html') %>
+<%- include('partials/scripts.html') %>
+<script>
+  const sel = document.getElementById('ano'), atual = new Date().getFullYear();
+  for (let a = atual; a >= atual - 2; a--) sel.insertAdjacentHTML('beforeend', `<option>${a}</option>`);
+  async function carregar() {
+    const st = document.getElementById('status'); st.textContent = 'Carregando...';
+    try { render(await api('/api/sazonal?ano=' + sel.value)); st.textContent = ''; } catch (e) { st.textContent = '❌ ' + e.message; }
+  }
+  function render(j) {
+    const slugs = CFG.cidades.map((c) => c.slug), meses = j.cidades[slugs[0]].serie, lab = meses.map((m) => m.nome);
+    const ate = (s, k) => s.serie.map((m) => (m.mes <= j.ultimoMes ? m[k] : null));
+    document.getElementById('cards').innerHTML = slugs.map((s) => { const c = cidade(s), d = j.cidades[s], t = d.tendencia, cn = d.condicoesNosRegistros;
+      const sinal = (v) => (v == null ? '–' : (v > 0 ? '+' : '') + fmt(v, 1));
+      return `<div class="glass-card p-5" style="border-top:4px solid ${c.cor}"><h4 class="font-bold">${esc(c.nome)}</h4>
+        <ul class="text-sm mt-2 space-y-1"><li>📉 Tendência mensal: <b>${sinal(t.inclinacaoMensalC)} °C/mês</b> <span class="text-[10px] text-slate-400">(regressão sobre as médias mensais)</span></li>
+        <li>🗓️ Últimos 30 dias vs. 30 anteriores: <b>${t.recente ? sinal(t.recente.variacao) + ' °C' : '–'}</b></li>
+        <li>🌿 Registros de flora no ano: <b>${d.registrosFlora}</b>${cn ? ` • condições médias nos registros: ${fmt(cn.temperatura, 1, '°C')}, ${fmt(cn.umidade, 0, '%')} UR` : ''}</li></ul></div>`; }).join('');
+    grafico('gMensal', { data: { labels: lab, datasets: [
+      ...slugs.map((s) => ({ type: 'bar', label: 'Flora — ' + cidade(s).nome, data: j.cidades[s].serie.map((m) => m.flora || null), backgroundColor: cidade(s).cor + '66', yAxisID: 'y1', order: 2 })),
+      ...slugs.map((s) => serie(s, 'Temp. — ' + cidade(s).nome, j.cidades[s].serie.map((m) => m.media), { type: 'line', order: 1, pointRadius: 4 }))] },
+      options: { scales: { y: { title: { display: true, text: '°C' } }, y1: { position: 'right', beginAtZero: true, ticks: { precision: 0 }, grid: { drawOnChartArea: false }, title: { display: true, text: 'plantas' } } } } });
+    grafico('gAcum', { data: { labels: lab, datasets: [
+      ...slugs.map((s) => serie(s, 'Média acumulada — ' + cidade(s).nome, j.cidades[s].serie.map((m) => m.mediaAcumulada), { type: 'line' })),
+      ...slugs.map((s) => serie(s, 'Flora acumulada — ' + cidade(s).nome, ate(j.cidades[s], 'floraAcumulada'), { type: 'line', yAxisID: 'y1', borderDash: [5, 4], backgroundColor: 'transparent' }))] },
+      options: { scales: { y: { title: { display: true, text: '°C' } }, y1: { position: 'right', beginAtZero: true, ticks: { precision: 0 }, grid: { drawOnChartArea: false } } } } });
+    grafico('gOutros', { type: 'bar', data: { labels: lab, datasets: [
+      ...slugs.map((s) => ({ label: 'Amplitude (°C) — ' + cidade(s).nome, data: j.cidades[s].serie.map((m) => m.amplitudeDiariaMedia), backgroundColor: cidade(s).cor })),
+      ...slugs.map((s) => ({ type: 'line', label: 'Umidade (%) — ' + cidade(s).nome, data: j.cidades[s].serie.map((m) => m.umid), borderColor: cidade(s).cor, borderDash: [4, 3], yAxisID: 'y1', tension: .3, spanGaps: true }))] },
+      options: { scales: { y1: { position: 'right', grid: { drawOnChartArea: false }, min: 0, max: 100 } } } });
+    document.getElementById('tab').innerHTML = meses.flatMap((m, i) => slugs.map((s) => ({ s, m: j.cidades[s].serie[i] }))).filter((x) => x.m.n || x.m.flora)
+      .map(({ s, m }) => `<tr><td class="font-bold">${m.nome}</td><td>${m.estacao}</td><td style="color:${cidade(s).cor}" class="font-semibold">${esc(cidade(s).nome)}</td><td>${fmt(m.media, 1, '°C')}</td><td>${fmt(m.max, 1)}</td><td>${fmt(m.min, 1)}</td><td>${fmt(m.amplitudeDiariaMedia, 1, '°C')}</td><td>${fmt(m.umid, 0, '%')}</td><td>${fmt(m.vento, 1, ' km/h')}</td><td>${m.flora}</td></tr>`).join('')
+      || '<tr><td colspan="10" class="text-slate-400">Sem dados para este ano.</td></tr>';
+  }
+  sel.addEventListener('change', carregar);
+  carregar();
+</script>
+</body></html>
