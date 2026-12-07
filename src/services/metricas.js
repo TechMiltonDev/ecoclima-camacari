@@ -67,15 +67,22 @@ function parseDataHora(v) {
 }
 const formatTs = (ts) => new Date(ts).toISOString().slice(0, 19).replace('T', ' ');
 
-// Linhas do banco -> amostras numéricas (descarta leituras sem temperatura válida).
+// Leitura com temperatura 0 (ou ausente/absurda) é erro da coleta: Camaçari e Vitória da Conquista nunca chegam perto de 0 °C.
+function leituraValida(r) {
+  const temp = numero(r.temperatura);
+  return temp != null && temp !== 0 && temp >= -10 && temp <= 55;
+}
+
+// Linhas do banco -> amostras numéricas (descarta leituras com erro: sem temperatura, temperatura 0 ou absurda).
 function prepararAmostras(rows) {
   const out = [];
   for (const r of rows) {
+    if (!leituraValida(r)) continue;
     const c = resolverCidade(r.cidade);
     const dt = parseDataHora(r.created_at);
     const temp = numero(r.temperatura);
-    if (!c || !dt || temp == null || temp < -10 || temp > 55) continue;
-    let umid = numero(r.umidade_valor); if (umid != null && (umid < 0 || umid > 100)) umid = null;
+    if (!c || !dt) continue;
+    let umid = numero(r.umidade_valor); if (umid != null && (umid <= 0 || umid > 100)) umid = null; // 0% também é erro
     const vento = velocidadeKmh(r.ventos_valor);
     out.push({
       cidade: c.slug, ts: dt.ts, data: dt.data, mes: dt.mes, hora: dt.hora,
@@ -308,7 +315,7 @@ function anexarClima(plantas, amostras, toleranciaMin = 120) {
 }
 
 module.exports = {
-  MESES, sensacaoTermica, classificarSensacao, parseDataHora, formatTs, prepararAmostras, porCidade,
+  MESES, sensacaoTermica, classificarSensacao, parseDataHora, formatTs, prepararAmostras, leituraValida, porCidade,
   diario, mensal, perfilHorario, resumo, detectarAnomalias, rankings, analisarCidade, analisarPeriodo,
   compararMicroclimas, sazonalCidade, anexarClima, maisProximo, regressao, mediana, media,
 };

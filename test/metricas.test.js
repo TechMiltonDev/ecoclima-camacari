@@ -42,4 +42,10 @@ assert(pl[0].clima && pl[0].clima.diferencaMin <= 30); assert.strictEqual(pl[1].
 // poucos dados por dia -> aviso
 const raro = M.prepararAmostras(gerar('Camacari-BA', 28, 3, 15).filter((x) => x.created_at.endsWith('12:00:00')));
 assert(M.analisarPeriodo(raro).cidades.camacari.qualidade.aviso);
+// leituras com temperatura 0 são erro e não entram nos cálculos
+const comZero = gerar('Camacari-BA', 28, 3, 15); comZero[5].temperatura = '0'; comZero[6].temperatura = '0°'; comZero[7].umidade_valor = '0%';
+const amZ = M.prepararAmostras(comZero);
+assert.strictEqual(amZ.length, 40 * 24 - 2); assert(amZ.every((a) => a.temp !== 0));
+assert.strictEqual(amZ.find((a) => a.umid === 0), undefined);
+assert.strictEqual(M.leituraValida({ temperatura: '0' }), false); assert.strictEqual(M.leituraValida({ temperatura: '27' }), true);
 console.log('metricas OK |', c.anomalias.length, 'anomalias Camaçari |', 'amp', c.resumo.amplitudeMedia, v.resumo.amplitudeMedia);

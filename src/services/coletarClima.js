@@ -56,6 +56,7 @@ async function coletarClimaAtual(salvarDados = false, entrada = 'Camacari-BA') {
 
     const atual = climaAtual[0];
     if (!atual || !atual.temperatura) throw new Error('Layout do Climatempo mudou ou página sem dados.');
+    if (Number.parseFloat(atual.temperatura) === 0) throw new Error('Leitura com temperatura 0 descartada (erro da fonte).');
 
     // Formato usado pelo restante do sistema (home e banco): lista nome/valor.
     const infoDia = [

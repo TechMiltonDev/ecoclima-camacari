@@ -3,7 +3,7 @@ const cache = require('../services/cache');
 const coletarClima = require('../services/coletarClima');
 const { PrevisaoHistorica } = require('../models');
 const { resolverCidade, CIDADES } = require('../config/cidades');
-const { prepararAmostras, diario, resumo, sensacaoTermica, classificarSensacao } = require('../services/metricas');
+const { prepararAmostras, leituraValida, diario, resumo, sensacaoTermica, classificarSensacao } = require('../services/metricas');
 const { numero, velocidadeKmh, normalizarDataHora } = require('../utils/helpers');
 const auth = require('../middlewares/auth');
 const authCtl = require('../controller/auth');
@@ -40,7 +40,7 @@ router.post('/climas', async (req, res) => {
     const alvo = c ? [c] : CIDADES;
     const listas = await Promise.all(alvo.map((x) => (ini && fim
       ? PrevisaoHistorica.buscarPorPeriodo(x.dbNome, ini, fim) : PrevisaoHistorica.buscarPorCidade(x.dbNome, limite))));
-    const dadosCidade = listas.flat().map((d) => ({
+    const dadosCidade = listas.flat().filter(leituraValida).map((d) => ({
       ...d, sensacao_termica: sensacaoTermica(numero(d.temperatura), velocidadeKmh(d.ventos_valor), numero(d.umidade_valor)),
     }));
     const resumos = {};
